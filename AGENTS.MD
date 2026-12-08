@@ -6,14 +6,14 @@
 
 ## 应用部署位置
 
-- App 部署位置：Quant VPS
+- App 部署位置：bord VPS
 - 运行目录：`/opt/hk-03466-dividend-yield`
 - 正式访问地址：`https://03466-dividend.cw-info.top/`
-- 结果库/展示库：无数据库，静态资产随版本发布
+- 结果库/展示库：无数据库，保留 runtime-data/。北京时间每日 07:10 刷新成分股，工作日 18:05 更新收盘数据
 
 ## 标准架构
 
-- App 层部署在 Quant VPS。
+- App 层部署在 bord VPS。
 - 所有基础/源数据必须来自 Data_Server 或已提交 Data_Server 工单后的临时可核验来源。
 - 本项目只保存静态展示结果和可下载 CSV，不作为基础数据源。
 
