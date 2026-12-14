@@ -180,21 +180,76 @@ function positionChartTooltip() {
   chartTooltip.style.top = `${Math.max(8, Math.min(Math.max(minTop, top), maxTop))}px`;
 }
 
+function plotPoint(clientX, clientY) {
+  if (!chartLayout || !rows.length) return null;
+  const point = new DOMPoint(clientX, clientY).matrixTransform(chart.getScreenCTM().inverse());
+  const { margin, width, height } = chartLayout;
+  return point.x >= margin.left && point.x <= width - margin.right
+    && point.y >= margin.top && point.y <= height - margin.bottom ? point : null;
+}
+
 // Resolve the date from screen coordinates, even when point targets overlap.
 function showChartPoint(clientX, clientY, hideOutside = false) {
-  if (!chartLayout || !rows.length) return;
-  const point = new DOMPoint(clientX, clientY).matrixTransform(chart.getScreenCTM().inverse());
-  const { margin, width, height, yieldPoints, pricePoints } = chartLayout;
-  if (point.x < margin.left || point.x > width - margin.right || point.y < margin.top || point.y > height - margin.bottom) {
+  const point = plotPoint(clientX, clientY);
+  if (!point) {
     if (hideOutside) hideChartTooltip();
     return;
   }
+  const { yieldPoints, pricePoints } = chartLayout;
   const index = getNearestIndex(point.x, yieldPoints);
   tooltipSeries = yieldPoints[index].y === null || Math.abs(point.y - pricePoints[index].y) < Math.abs(point.y - yieldPoints[index].y) ? "price" : "yield";
   tooltipVisible = true;
   if (selectedIndex !== viewStart + index) selectDate(viewStart + index);
   else positionChartTooltip();
 }
+
+// The slider counts trading days, but the plot spaces dates by calendar time.
+// Find the nested window that puts the hovered date closest to the cursor.
+function zoomDateRange(point, direction) {
+  const { margin, width, yieldPoints } = chartLayout;
+  const ratio = (point.x - margin.left) / (width - margin.left - margin.right);
+  const anchor = viewStart + getNearestIndex(point.x, yieldPoints);
+  const span = viewEnd - viewStart;
+  const change = Math.max(1, Math.round(span * (direction < 0 ? 0.2 : 0.25)));
+  const nextSpan = Math.max(1, Math.min(rows.length - 1, span + direction * change));
+  if (nextSpan === span) return;
+
+  const zoomIn = nextSpan < span;
+  let low = zoomIn ? Math.max(viewStart, anchor - nextSpan) : Math.max(0, viewEnd - nextSpan);
+  let high = zoomIn ? Math.min(anchor, viewEnd - nextSpan) : Math.min(viewStart, rows.length - 1 - nextSpan);
+  // As the window moves right, the anchor moves left on screen.
+  const distance = (start) => Math.abs((rows[anchor].date - rows[start].date)
+    / (rows[start + nextSpan].date - rows[start].date) - ratio);
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (distance(mid + 1) < distance(mid)) low = mid + 1;
+    else high = mid;
+  }
+  setDateRange(low, low + nextSpan);
+}
+
+let lastWheelTime = -Infinity;
+let wheelDistance = 0;
+let wheelDirection = 0;
+chart.addEventListener("wheel", (event) => {
+  if (event.ctrlKey || event.metaKey || event.shiftKey || !event.deltaY
+      || Math.abs(event.deltaX) > Math.abs(event.deltaY) || rows.length < 2) return;
+  const point = plotPoint(event.clientX, event.clientY);
+  if (!point) return;
+  event.preventDefault();
+
+  // Respond immediately to a notch, then combine fine trackpad movements.
+  const direction = Math.sign(event.deltaY);
+  const first = event.timeStamp - lastWheelTime > 180 || direction !== wheelDirection;
+  lastWheelTime = event.timeStamp;
+  wheelDirection = direction;
+  wheelDistance = first ? 0 : wheelDistance + Math.abs(event.deltaY);
+  if (!first && !event.deltaMode && wheelDistance < 60) return;
+  wheelDistance = 0;
+  zoomDateRange(point, direction);
+  showChartPoint(event.clientX, event.clientY);
+}, { passive: false });
+
 chart.addEventListener("click", (event) => showChartPoint(event.clientX, event.clientY));
 chart.addEventListener("pointermove", (event) => {
   if (!["mouse", "pen"].includes(event.pointerType) || event.buttons) return;
